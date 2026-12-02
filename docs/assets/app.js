@@ -5,8 +5,9 @@
   "use strict";
   var LEVELS = ["CEO", "임원", "본부장", "부서장", "지점장"];
   var GROUPS = [{ label: "CEO · 임원", lv: ["CEO", "임원"] }, { label: "본부장", lv: ["본부장"] }, { label: "부서장", lv: ["부서장"] }];
-  var KINDS = ["승진", "신규선임", "전보"];
-  var KCLS = { "승진": "p", "신규선임": "n", "전보": "t" };
+  var KINDS = ["승진", "신규선임", "연임", "전보"];          // S27(D-34): 연임 = CEO·임원 연임·유임·재선임 확정
+  var KCLS = { "승진": "p", "신규선임": "n", "연임": "r", "전보": "t" };
+  var KOPT = { "신규선임": 1, "연임": 1 };                    // 집계표: 있을 때만 열을 그리는 구분
   var DOW = ["일", "월", "화", "수", "목", "금", "토"];
   var NOTE = "언론 보도 기반 자동 정리 · 생성형 AI 활용 · 정정 요청은 원문 기사 참고";
   var PAGE = 5, SEARCH_PAGE = 20;
@@ -218,7 +219,7 @@
     var h = '<div class="a-card"><button type="button" class="a-st" data-open="' + esc(key) + '" aria-expanded="' + open + '"><b>지점장</b><em class="num">' + list.length +
       '</em><span class="sp"></span>' + ms(open ? "expand_less" : "expand_more") + "</button>";
     if (!open) return h + "</div>";
-    var kinds = KINDS.filter(function (k) { return k !== "신규선임" || list.some(function (e) { return e.kind === k; }); });
+    var kinds = KINDS.filter(function (k) { return !KOPT[k] || list.some(function (e) { return e.kind === k; }); });
     var regs = REGIONS.filter(function (r) { return list.some(function (e) { return e.region === r; }); });
     var br = S.br && S.br.cid === cid ? S.br : null;
     function cnt(r, k) { return list.filter(function (e) { return (r === "*" || e.region === r) && (k === "*" || e.kind === k); }).length; }
@@ -324,7 +325,7 @@
     pool.forEach(function (e) {
       if (e.name.toLowerCase().indexOf(ql) >= 0) r.nm.push(e);
       if ((CO[e.company] ? CO[e.company].name : "").toLowerCase().indexOf(ql) >= 0) r.co.push(e);
-      if ((e.title + " " + (e.prev_title || "")).toLowerCase().indexOf(ql) >= 0) r.ti.push(e);
+      if ((e.title + " " + (e.prev_title || "")).toLowerCase().indexOf(ql) >= 0 || e.kind === q.trim()) r.ti.push(e);   // S27: 구분명(예: 연임)과 같으면 직위 필터에
     });
     var seen = {}, all = [];
     r.nm.concat(r.co, r.ti).forEach(function (e) { var k = pool.indexOf(e); if (!seen[k]) { seen[k] = 1; all.push(e); } });

@@ -20,7 +20,7 @@
  --line:var(--adaptive-grey200);--handle:var(--adaptive-grey300);--pressed:var(--adaptive-grey100);
  --accent:var(--adaptive-blue600);--accentBg:var(--adaptive-blue50);--fill:var(--adaptive-blue500);--onFill:var(--static-white);
  --danger:var(--adaptive-red500);--dangerBg:var(--adaptive-red50);
- --bP:var(--adaptive-blue50);--bPi:var(--accent);--bN:var(--adaptive-grey900);--bNi:var(--surface-default);--bT:var(--chip);--bTi:var(--adaptive-grey700);
+ --bP:var(--adaptive-blue50);--bPi:var(--accent);--bN:var(--adaptive-grey900);--bNi:var(--surface-default);--bT:var(--chip);--bTi:var(--adaptive-grey700);--bR:var(--adaptive-blue600);--bRi:var(--static-white);
  --hl:var(--adaptive-blue50);--hli:var(--accent);
  --sk1:var(--adaptive-grey100);--sk2:var(--adaptive-grey200);
  /* S21 D-T7=A: 사업공고 보드 상태 화면(.st)과 같은 토큰 이름 — S19 토큰을 가리키는 별칭만(새 HEX 없음) */
@@ -49,7 +49,7 @@ a{color:inherit;text-decoration:none}
 .ms.f{font-variation-settings:'FILL' 1,'wght' 500,'opsz' 24}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .bd{flex:none;display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;font-size:var(--c1-fs);line-height:var(--c1-lh);letter-spacing:var(--c1-ls);font-weight:600;white-space:nowrap}
-.bd.p{background:var(--bP);color:var(--bPi)}.bd.n{background:var(--bN);color:var(--bNi)}.bd.t{background:var(--bT);color:var(--bTi)}
+.bd.p{background:var(--bP);color:var(--bPi)}.bd.n{background:var(--bN);color:var(--bNi)}.bd.t{background:var(--bT);color:var(--bTi)}.bd.r{background:var(--bR);color:var(--bRi)}
 /* FR-11 내정 배지: TDS 회색 토큰(chip) — 직위 옆 인라인 */
 .bd.nj{background:var(--chip);color:var(--chipInk);margin-left:6px;vertical-align:1px;height:20px;padding:0 6px}
 .a-pr .l2.stg{color:var(--metaC)}
