@@ -13,7 +13,7 @@
   var PAGE = 5, SEARCH_PAGE = 20;
   var SECTORS = ["금융지주", "시중은행", "지방·인터넷", "증권", "생명보험", "손해보험", "저축은행", "카드", "캐피탈", "금고", "금융공기관"];
   var REGIONS = ["서울 강남", "서울 강북", "경기 남부", "경기 북부", "인천", "부산·경남", "대구·경북", "광주·호남", "대전·충청", "강원·제주", "기타"];
-  var D = null, CO = {}, CACHE = {}, INFLIGHT = {}, app = document.getElementById("app");
+  var D = null, CO = {}, CIDX = {}, CACHE = {}, INFLIGHT = {}, app = document.getElementById("app");
   var S = { season: null, sector: "전체", q: "", field: "all", open: {}, more: {}, br: null, searchMore: 0 };
   var mq = window.matchMedia("(min-width:1024px)");
 
@@ -25,7 +25,6 @@
   function ms(name, fill) { return '<span class="ms' + (fill ? " f" : "") + '" aria-hidden="true">' + name + "</span>"; }
   function md(a) { return a ? (+a.slice(5, 7)) + "." + a.slice(8, 10) : ""; }
   function num(n) { return n.toLocaleString("ko-KR"); }
-  function lvIdx(l) { var i = LEVELS.indexOf(l); return i < 0 ? 9 : i; }
   function seasonTitle(s) {
     if (!s) return "인사";
     var y = +s.slice(0, 4);
@@ -42,6 +41,11 @@
     return "";
   }
   function stageLine(e) { var t = stageText(e); return t ? '<div class="l2 stg">' + esc(t) + "</div>" : ""; }
+  // S32 D-XL9=A: 같은 사람·시즌 단계 인사(R2)는 한 줄 + 앞 사건 비고 "MM.DD 직위 구분 →" (엑셀 비고와 같은 문구)
+  function histText(e) {
+    return (e.history || []).map(function (h) { return (mmdd(h.announced) + " " + (h.title || "") + " " + (h.kind || "")).trim() + " →"; }).join(" ");
+  }
+  function histLine(e) { var t = histText(e); return t ? '<div class="l2 num">' + esc(t) + "</div>" : ""; }
   function link(u, cls) {
     return u ? '<a class="lnk' + (cls ? " " + cls : "") + '" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">원문' + ms("north_east") + "</a>" : "";
   }
@@ -114,10 +118,40 @@
     });
     return { n: list.length, kinds: k, urls: Object.keys(urls).length, last: last };
   }
-  function sortEv(a, b) {
-    return lvIdx(a.level) - lvIdx(b.level) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) ||
-      (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  /* FR-13.3 RANK BEGIN */
+  // 직위 서열(17단계, xlsx_export.RANKS와 같은 표). 괄호 밖 직위어 우선 → 괄호 안 → 못 찾으면 99(그 직급군 맨 뒤).
+  // 긴 직위어부터 찾아 그 자리를 지우고('수석부행장'≠'부행장'), 여러 개면 가장 높은 서열('대표이사 사장' = 대표이사).
+  var RANKS = [["회장", "이사장", "총재"], ["부회장"], ["은행장", "행장", "대표이사", "원장"], ["사장"],
+    ["부총재", "수석부행장", "부사장", "부원장"], ["부행장"], ["전무", "부총재보"], ["부행장보"], ["상무", "상임이사"], ["상무보"],
+    ["이사", "준법감시인", "임원"], ["부문장", "그룹장"], ["본부장", "단장"], ["실장", "센터장"], ["부장", "국장"], ["팀장", "파트장"],
+    ["지점장", "지원장", "소장"]];
+  var RANK_UNKNOWN = 99, RANK_OF = {}, RANK_WORDS = [];
+  RANKS.forEach(function (ws, i) { ws.forEach(function (w) { RANK_OF[w] = i + 1; RANK_WORDS.push(w); }); });
+  RANK_WORDS = RANK_WORDS.map(function (w, i) { return [w, i]; })
+    .sort(function (a, b) { return b[0].length - a[0].length || a[1] - b[1]; }).map(function (x) { return x[0]; });
+  function rankScan(t) {
+    var best = 0;
+    RANK_WORDS.forEach(function (w) {
+      if (t.indexOf(w) >= 0) { best = Math.min(best || RANK_UNKNOWN, RANK_OF[w]); t = t.split(w).join("\u0000"); }
+    });
+    return best;
   }
+  function rankOf(title) {
+    var t = String(title || "").normalize("NFKC").replace(/\s*\(\s*내정\s*\)\s*$/, ""), inner = [];
+    var outer = t.replace(/\(([^()]*)\)/g, function (m, x) { inner.push(x); return " "; });
+    return rankScan(outer) || rankScan(inner.join(" ")) || RANK_UNKNOWN;
+  }
+  function lvIdx(l) { var i = LEVELS.indexOf(l); return i < 0 ? 9 : i; }
+  function strCmp(a, b) { a = a || ""; b = b || ""; return a < b ? -1 : a > b ? 1 : 0; }
+  // 업권 → 회사(보드 순서) → 직급군 → 직위 서열 → 이름 (xlsx_export.rank_key와 같은 순서)
+  function cmpEv(a, b) {
+    var ca = CO[a.company] || {}, cb = CO[b.company] || {}, sa = SECTORS.indexOf(ca.sector), sb = SECTORS.indexOf(cb.sector);
+    var ia = CIDX[a.company], ib = CIDX[b.company];
+    return (sa < 0 ? RANK_UNKNOWN : sa) - (sb < 0 ? RANK_UNKNOWN : sb) ||
+      (ia === undefined ? 1e6 : ia) - (ib === undefined ? 1e6 : ib) || lvIdx(a.level) - lvIdx(b.level) ||
+      rankOf(a.title) - rankOf(b.title) || strCmp(a.name, b.name) || strCmp(a.title, b.title) || strCmp(a.announced, b.announced);
+  }
+  /* FR-13.3 RANK END */
   function kindSum(k) {
     return KINDS.filter(function (x) { return k[x]; }).map(function (x) { return badge(x) + '<span class="g num">' + k[x] + "</span>"; }).join("");
   }
@@ -127,11 +161,15 @@
     var dark = isDark();
     return '<button class="thm tap' + (extra || "") + '" type="button" data-act="theme" aria-label="화면 테마 바꾸기">' + ms(dark ? "light_mode" : "dark_mode") + "</button>";
   }
+  // FR-13 D-XL1=B: 엑셀 다운로드 = 헤더 맨 오른쪽(테마 버튼 오른쪽) 아이콘, 테마 버튼과 같은 크기
+  function xlsxBtn(extra) {
+    return '<button class="thm tap' + (extra || "") + '" type="button" data-act="xlsx" aria-label="엑셀 다운로드">' + ms("download") + "</button>";
+  }
   function seasonBtn() {
     return '<button class="a-l1 tap" type="button" data-act="season">' + esc(seasonTitle(S.season)) + ms("expand_more") + "</button>";
   }
   function header(withSummary, brand) {
-    var h = '<div class="a-hd">' + (brand !== false ? '<div class="a-br m-only">금융권 인사 보드</div>' : "") + themeBtn(" m-only") + seasonBtn();
+    var h = '<div class="a-hd">' + (brand !== false ? '<div class="a-br m-only">금융권 인사 보드</div>' : "") + themeBtn(" m-only") + xlsxBtn(" m-only") + seasonBtn();
     if (withSummary) {
       var bc = byCompany(S.season), n = Object.keys(bc).length;
       h += '<div class="a-l1c num"><span>' + esc(S.season) + "</span><span>" + D.companies.length + "개사 중 " + n + "개사 발표</span><span>" +
@@ -150,7 +188,7 @@
     if (opt.company) l2 += '<div class="l2">' + hl(CO[e.company] ? CO[e.company].name : e.company, opt.f === "co" || opt.f === "all" ? q : "") +
       " · " + esc(e.level) + (opt.season ? " · " + esc(e.season) : "") + "</div>";
     if (e.prev_title) l2 += '<div class="l2">← ' + hl(e.prev_title, opt.f === "ti" || opt.f === "all" ? q : "") + "</div>";
-    l2 += stageLine(e);
+    l2 += histLine(e) + stageLine(e);
     if (e.concurrent) l2 += '<div><span class="dual">지주·은행 겸직</span></div>';
     var nq = opt.f === "nm" || opt.f === "all" ? q : "", tq = opt.f === "ti" || opt.f === "all" ? q : "";
     return '<div class="lr a-pr"><span class="lr-left">' + badge(e.kind) + '</span><div class="lr-contents tx"><div class="l1"><b>' + hl(e.name, nq) + "</b>" + hl(e.title, tq) + njBadge(e) + "</div>" + l2 +
@@ -249,13 +287,13 @@
     return h + '<div class="sp8"></div></div>';
   }
   function brRow(e) {
-    var m = (e.prev_title ? "← " + e.prev_title + " · " : "") + (stageText(e) || md(e.announced));
+    var m = (histText(e) ? histText(e) + " " : "") + (e.prev_title ? "← " + e.prev_title + " · " : "") + (stageText(e) || md(e.announced));
     return '<div class="lr b-r1"><span class="lr-left">' + badge(e.kind) + '</span><div class="lr-contents tx"><b>' + esc(e.name) + "</b>" + esc(e.title) + njBadge(e) + '<span class="m num">' + esc(m) + "</span></div>" +
       (e.url ? '<span class="lr-right">' + link(e.url, "lk") + "</span>" : "") + "</div>";
   }
   function detailBody(cid, list) {
     var c = CO[cid], st = stats(list || []);
-    list = (list || []).slice().sort(sortEv);
+    list = (list || []).slice().sort(cmpEv);
     var h = '<div class="a-l2">' + esc(c.name) + '</div><div class="a-l2s"><span>' + esc(c.sector) + "</span>" +
       (st.last ? '<span class="num">' + md(st.last) + " 발표</span>" : "") + (st.urls ? '<span class="num">원문 기사 ' + st.urls + "건</span>" : "") + "</div>";
     if (!list.length) return h + emptyState("아직 발표 전", "이 시즌에 발표된 인사가 없어요");
@@ -281,7 +319,7 @@
       if (S.sector !== "전체" && S.sector !== sec) S.sector = sec;
       return header(true) + chips(bc) + '<div class="dk-grid"><div>' + listHtml(bc, cid) + '</div><div class="dk-detail">' + detailBody(cid, bc[cid]) + "</div></div>" + footer();
     }
-    return '<div class="a-top"><a class="bk tap" href="#/companies" aria-label="뒤로">' + ms("arrow_back") + '</a><span class="sp"></span>' + themeBtn() +
+    return '<div class="a-top"><a class="bk tap" href="#/companies" aria-label="뒤로">' + ms("arrow_back") + '</a><span class="sp"></span>' + themeBtn() + xlsxBtn() +
       '</div><div class="a-hd top0">' + seasonBtn() + "</div>" + detailBody(cid, bc[cid]) + footer();
   }
 
@@ -306,7 +344,7 @@
     var cur = null;
     if (!keys.length) h += emptyState("발표 없음", "이 시즌에 발표된 인사가 없어요");
     keys.forEach(function (k) {
-      var d = k.split("|")[0], cid = k.split("|")[1], list = groups[k].slice().sort(sortEv), st = stats(list), c = CO[cid] || { name: cid, sector: "" };
+      var d = k.split("|")[0], cid = k.split("|")[1], list = groups[k].slice().sort(cmpEv), st = stats(list), c = CO[cid] || { name: cid, sector: "" };
       if (d !== cur) { cur = d; h += '<div class="a-dt num">' + esc(dateLabel(d)) + "</div>"; }
       h += '<a class="a-card a-fc tap" href="#/company/' + encodeURIComponent(cid) + '"><div class="a-fh"><span class="a-av">' + esc(c.name.charAt(0)) + '</span><div class="tx"><b>' +
         esc(c.name) + "</b><span>" + esc(c.sector) + '</span></div><span class="ct num">' + people(list) + "<small>명</small></span></div>" +
@@ -330,7 +368,7 @@
     var seen = {}, all = [];
     r.nm.concat(r.co, r.ti).forEach(function (e) { var k = pool.indexOf(e); if (!seen[k]) { seen[k] = 1; all.push(e); } });
     r.all = all;
-    var srt = function (a, b) { return a.season < b.season ? 1 : a.season > b.season ? -1 : sortEv(a, b); };
+    var srt = function (a, b) { return a.season < b.season ? 1 : a.season > b.season ? -1 : cmpEv(a, b); };
     ["nm", "co", "ti", "all"].forEach(function (k) { r[k].sort(srt); });
     return r;
   }
@@ -354,7 +392,7 @@
     return h + "</div>" + allBtn;
   }
   function viewSearch() {
-    return '<div class="a-hd"><div class="a-br m-only">금융권 인사 보드</div>' + themeBtn(" m-only") + '<div class="a-l1">인물 검색</div></div>' +
+    return '<div class="a-hd"><div class="a-br m-only">금융권 인사 보드</div>' + themeBtn(" m-only") + xlsxBtn(" m-only") + '<div class="a-l1">인물 검색</div></div>' +
       '<label class="a-srch">' + ms("search") + '<input id="q" type="search" placeholder="이름 · 회사 · 직위" autocomplete="off" value="' + esc(S.q) + '">' +
       (S.q ? '<button type="button" class="clr" data-act="clear" aria-label="지우기">' + ms("cancel", true) + "</button>" : "") +
       '</label><div id="results">' + searchResults() + "</div>" + footer();
@@ -371,6 +409,31 @@
     document.getElementById("sheet").innerHTML = h + "</div>";
   }
   function closeSheet() { document.getElementById("sheet").innerHTML = ""; }
+  // FR-13 D-XL2=A: 시즌 1개 선택 → 미리 만든 data/xlsx/<시즌>.xlsx를 <a download>로 바로 내려받기(건수·파일 크기 표시)
+  function kb(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + "MB" : Math.max(1, Math.round(n / 1024)) + "KB"; }
+  function openXlsxSheet() {
+    var h = '<div class="a-scrim" data-act="close"></div><div class="a-sheet" role="dialog" aria-label="엑셀 다운로드 시즌 선택"><div class="hd"></div>' +
+      "<h4>엑셀로 내려받을 시즌</h4><p>시즌별 명단 1개 시트 · 업권 → 회사 → 직급 → 직위 순</p>";
+    var any = false;
+    D.seasons.forEach(function (m) {
+      if (!m.xlsx) return;
+      any = true;
+      var s = m.season, on = s === S.season;
+      h += '<button type="button" class="a-opt tap' + (on ? " on" : "") + '" data-xlsx="' + esc(s) + '"><div class="tx"><b>' + esc(seasonTitle(s)) + "</b><span>" +
+        nb(esc(s) + " · " + seasonSub(s) + " · " + num(m.count) + "건 · " + kb(m.xlsx_bytes || 0)) + "</span></div>" + ms("download") + "</button>";
+    });
+    if (!any) h += "<p>엑셀 파일을 준비하고 있어요</p>";
+    document.getElementById("sheet").innerHTML = h + "</div>";
+  }
+  function downloadXlsx(s) {
+    var m = meta(s);
+    if (!m || !m.xlsx) return;
+    var a = document.createElement("a");
+    a.href = "data/" + m.xlsx + "?v=" + encodeURIComponent(m.updated || "");
+    a.download = "금융권인사_" + s + "_" + seasonTitle(s).replace(/\s/g, "") + ".xlsx";
+    document.body.appendChild(a); a.click(); a.remove();
+    closeSheet();
+  }
 
   // ── 테마 ─────────────────────────────────────────────────────────
   function isDark() {
@@ -436,11 +499,13 @@
   function rerenderKeepScroll() { var y = window.scrollY; render(); window.scrollTo(0, y); }
 
   document.addEventListener("click", function (ev0) {
-    var t = ev0.target.closest("[data-act],[data-sector],[data-open],[data-more],[data-br],[data-season],[data-field]");
+    var t = ev0.target.closest("[data-act],[data-sector],[data-open],[data-more],[data-br],[data-season],[data-field],[data-xlsx]");
     if (!t) return;
     var a = t.getAttribute("data-act");
     if (a === "theme") return toggleTheme();
     if (a === "season") return openSheet();
+    if (a === "xlsx") { if (D) openXlsxSheet(); return; }
+    if (t.hasAttribute("data-xlsx")) return downloadXlsx(t.getAttribute("data-xlsx"));
     if (a === "retry") { if (D) render(); else boot(); return; }
     if (a === "close") return closeSheet();
     if (a === "clear") { S.q = ""; render(); var q = document.getElementById("q"); if (q) q.focus(); return; }
@@ -507,7 +572,7 @@
       return r.json();
     }).then(function (d) {
       D = d;
-      d.companies.forEach(function (c) { CO[c.id] = c; });
+      d.companies.forEach(function (c, i) { CO[c.id] = c; CIDX[c.id] = i; });
       S.season = d.seasons.length ? d.seasons[0].season : null;
       if (!S.season) { app.innerHTML = emptyState("공개된 인사 없음", "아직 공개된 인사가 없어요"); return; }
       return load(S.season).then(render);

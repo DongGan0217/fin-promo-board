@@ -97,6 +97,11 @@ a{color:inherit;text-decoration:none}
 .a-hd{padding:14px 20px 12px;position:relative}
 .a-hd.top0{padding-top:0}
 .a-hd .thm{position:absolute;right:12px;top:8px}
+/* FR-13 D-XL1=B: 엑셀 아이콘이 맨 오른쪽, 테마는 그 왼쪽. 두 버튼 모두 터치 영역 44px(40px + 가장자리 2px) */
+.a-hd .thm[data-act=theme]{right:56px}
+.thm{position:relative}
+.a-hd .thm{position:absolute}
+.thm::after{content:"";position:absolute;inset:-2px}
 .a-br{font-size:var(--t7-fs);line-height:var(--t7-lh);letter-spacing:var(--t7-ls);font-weight:600;color:var(--metaC);margin-bottom:4px}
 .a-l1{display:inline-flex;align-items:center;gap:2px;font-size:var(--t3-fs);line-height:var(--t3-lh);letter-spacing:var(--t3-ls);font-weight:700;color:var(--ink)}
 .a-l1 .ms{font-size:var(--ic-l);color:var(--meta)}
