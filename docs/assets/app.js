@@ -1,6 +1,6 @@
 /* fin-promo-board — 바닐라 JS. data/index.json + 시즌별 data/<시즌>.json(언론 보도 인사만, D-20)을 읽어
    회사별·최신 발표·인물 검색을 그린다. 처음엔 index와 최신 시즌만 받고, 다른 시즌은 고를 때 받아 메모리에 둔다.
-   라우트: #/·#/latest(첫 화면 = 최신 발표, FR-8a) · #/companies · #/company/<id>[?s=2026S] · #/search[?q=…]  (카톡 링크로 회사 바로 열기) */
+   라우트: #/·#/latest[?o=<날짜>|<회사id>,…](첫 화면 = 최신 발표, FR-8a · 펼친 카드 FR-8b) · #/companies · #/company/<id>[?s=2026S] · #/search[?q=…]  (카톡 링크로 회사 바로 열기) */
 (function () {
   "use strict";
   var LEVELS = ["CEO", "임원", "본부장", "부서장", "지점장"];
@@ -191,7 +191,8 @@
     l2 += histLine(e) + stageLine(e);
     if (e.concurrent) l2 += '<div><span class="dual">지주·은행 겸직</span></div>';
     var nq = opt.f === "nm" || opt.f === "all" ? q : "", tq = opt.f === "ti" || opt.f === "all" ? q : "";
-    return '<div class="lr a-pr"><span class="lr-left">' + badge(e.kind) + '</span><div class="lr-contents tx"><div class="l1"><b>' + hl(e.name, nq) + "</b>" + hl(e.title, tq) + njBadge(e) + "</div>" + l2 +
+    return '<div class="lr a-pr"><span class="lr-left">' + badge(e.kind) + '</span><div class="lr-contents tx"><div class="l1"><b>' + hl(e.name, nq) + "</b>" + hl(e.title, tq) +
+      (opt.lv ? '<span class="lv">(' + esc(e.level) + ")</span>" : "") + njBadge(e) + "</div>" + l2 +
       '</div><div class="lr-right"><span class="m"><span class="num">' + md(e.announced) + "</span>" + link(e.url) + "</span></div></div>";
   }
 
@@ -329,8 +330,29 @@
     var d = new Date(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10));
     return (+a.slice(5, 7)) + "월 " + (+a.slice(8, 10)) + "일 (" + DOW[d.getDay()] + ")";
   }
+  // S36 FR-8b-A(D-40=A): 카드 = 펼침/접힘 토글. 펼친 카드 = 해시 #/latest?o=<날짜>|<회사id>[,…] (replaceState, 뒤로 가기 기록 없음)
+  function latestOpen(r) { return (r.p.o || "").split(",").filter(Boolean); }
+  function latestHash(p, open) {
+    var q = Object.keys(p).filter(function (k) { return k !== "o" && p[k] !== ""; }).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(p[k]); });
+    if (open.length) q.push("o=" + open.map(function (k) { return k.split("|").map(encodeURIComponent).join("|"); }).join(","));
+    return "#/latest" + (q.length ? "?" + q.join("&") : "");
+  }
+  function latestCard(k, list, open, idx) {
+    var cid = k.split("|")[1], st = stats(list), c = CO[cid] || { name: cid, sector: "" }, id = "lo-" + idx;
+    var h = '<div class="a-card a-fc' + (open ? " open" : " tap") + '" data-lo="' + esc(k) + '"><button type="button" class="a-ft" aria-expanded="' + open + '" aria-controls="' + id + '">' +
+      '<span class="a-fh"><span class="a-av">' + esc(c.name.charAt(0)) + '</span><span class="tx"><b>' +
+      esc(c.name) + "</b><span>" + esc(c.sector) + '</span></span><span class="ct num">' + people(list) + "<small>명</small></span>" + ms(open ? "expand_less" : "expand_more") + "</span>" +
+      '<span class="a-fb">' + KINDS.filter(function (x) { return st.kinds[x]; }).map(function (x) { return '<span class="num">' + badge(x) + st.kinds[x] + "</span>"; }).join("") + "</span>";
+    if (!open) {                                              // 접힘 = 현행 상위 2명 미리보기
+      return h + list.slice(0, 2).map(function (e) {
+        return '<span class="a-fp"><b>' + esc(e.name) + "</b><span>" + esc(e.title) + "</span>" + njBadge(e) + '<span class="o">' + (e.prev_title ? "← " + esc(e.prev_title) : "") + "</span>" + badge(e.kind) + "</span>";
+      }).join("") + "</button></div>";
+    }
+    return h + '</button><div class="a-fl" id="' + id + '">' + list.map(function (e) { return row(e, { lv: true }); }).join("") +   // 펼침 = 전원(미리보기 대체)
+      '<a class="a-fco" href="#/company/' + encodeURIComponent(cid) + '">회사 전체 이력 보기 ›</a></div></div>';
+  }
   function viewLatest() {
-    var groups = {};
+    var groups = {}, open = latestOpen(route()), n = 0;
     ev(S.season).forEach(function (e) {
       var k = (e.announced || "") + "|" + e.company;
       (groups[k] = groups[k] || []).push(e);
@@ -344,14 +366,9 @@
     var cur = null;
     if (!keys.length) h += emptyState("발표 없음", "이 시즌에 발표된 인사가 없어요");
     keys.forEach(function (k) {
-      var d = k.split("|")[0], cid = k.split("|")[1], list = groups[k].slice().sort(cmpEv), st = stats(list), c = CO[cid] || { name: cid, sector: "" };
+      var d = k.split("|")[0];
       if (d !== cur) { cur = d; h += '<div class="a-dt num">' + esc(dateLabel(d)) + "</div>"; }
-      h += '<a class="a-card a-fc tap" href="#/company/' + encodeURIComponent(cid) + '"><div class="a-fh"><span class="a-av">' + esc(c.name.charAt(0)) + '</span><div class="tx"><b>' +
-        esc(c.name) + "</b><span>" + esc(c.sector) + '</span></div><span class="ct num">' + people(list) + "<small>명</small></span></div>" +
-        '<div class="a-fb">' + KINDS.filter(function (x) { return st.kinds[x]; }).map(function (x) { return '<span class="num">' + badge(x) + st.kinds[x] + "</span>"; }).join("") + "</div>" +
-        list.slice(0, 2).map(function (e) {
-          return '<div class="a-fp"><b>' + esc(e.name) + "</b><span>" + esc(e.title) + "</span>" + njBadge(e) + '<span class="o">' + (e.prev_title ? "← " + esc(e.prev_title) : "") + "</span>" + badge(e.kind) + "</div>";
-        }).join("") + "</a>";
+      h += latestCard(k, groups[k].slice().sort(cmpEv), open.indexOf(k) >= 0, n++);
     });
     return h + footer();
   }
@@ -495,12 +512,32 @@
     if (tb) tb.textContent = isDark() ? "light_mode" : "dark_mode";
     var g = document.getElementById("gnb-q");
     if (g && document.activeElement !== g) g.value = tab === "search" ? S.q : "";
+    if (S.jump) {                                             // S36: 첫 진입·해시 이동 — 펼친 카드(공유 링크)가 있으면 그 위치로, 없으면 맨 위
+      S.jump = false;
+      var oc = tab === "latest" && app.querySelector(".a-fc.open");
+      if (oc) oc.scrollIntoView({ block: "start" }); else window.scrollTo(0, 0);
+    }
   }
   function rerenderKeepScroll() { var y = window.scrollY; render(); window.scrollTo(0, y); }
+  function latestCardEl(k) { return [].filter.call(app.querySelectorAll(".a-fc"), function (c) { return c.getAttribute("data-lo") === k; })[0]; }
+  function toggleLatest(k, refocus) {                         // S36: 펼침/접힘 = 해시 o 갱신(replaceState) + 제자리 재렌더
+    var r = route(), open = latestOpen(r), i = open.indexOf(k);
+    if (i < 0) open.push(k); else open.splice(i, 1);
+    history.replaceState(history.state, "", latestHash(r.p, open));
+    rerenderKeepScroll();
+    var card = latestCardEl(k);
+    if (!card) return;
+    if (refocus) card.querySelector(".a-ft").focus({ preventScroll: true });
+    if (i >= 0 && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: "start" });   // 긴 목록 아래에서 접으면 카드 머리로
+  }
 
   document.addEventListener("click", function (ev0) {
-    var t = ev0.target.closest("[data-act],[data-sector],[data-open],[data-more],[data-br],[data-season],[data-field],[data-xlsx]");
+    var t = ev0.target.closest("[data-act],[data-sector],[data-open],[data-more],[data-br],[data-season],[data-field],[data-xlsx],[data-lo]");
     if (!t) return;
+    if (t.hasAttribute("data-lo")) {
+      if (ev0.target.closest("a")) return;                   // 원문↗·회사 전체 이력 링크 = 링크 동작만(토글로 전파하지 않음)
+      return toggleLatest(t.getAttribute("data-lo"), !!ev0.target.closest(".a-ft") && document.activeElement === ev0.target.closest(".a-ft"));
+    }
     var a = t.getAttribute("data-act");
     if (a === "theme") return toggleTheme();
     if (a === "season") return openSheet();
@@ -519,7 +556,11 @@
     if (t.hasAttribute("data-season")) {
       S.season = t.getAttribute("data-season"); S.br = null; closeSheet();
       var r = route();
-      if (r.p.s) location.hash = "#/" + (r.name ? r.name + (r.id ? "/" + encodeURIComponent(r.id) : "") : ""); else render();
+      if (r.p.s) location.hash = "#/" + (r.name ? r.name + (r.id ? "/" + encodeURIComponent(r.id) : "") : "");
+      else {
+        if (r.p.o) history.replaceState(history.state, "", latestHash(r.p, []));   // S36: 다른 시즌엔 같은 묶음이 없으니 펼침 해제
+        render();
+      }
       return;
     }
     if (t.hasAttribute("data-sector")) {
@@ -556,7 +597,7 @@
     }
   });
   document.addEventListener("keydown", function (e0) { if (e0.key === "Escape") closeSheet(); });
-  window.addEventListener("hashchange", function () { closeSheet(); render(); window.scrollTo(0, 0); });
+  window.addEventListener("hashchange", function () { closeSheet(); S.jump = true; render(); });
   mq.addEventListener ? mq.addEventListener("change", render) : mq.addListener(render);
   var sysDark = window.matchMedia("(prefers-color-scheme: dark)");
   sysDark.addEventListener ? sysDark.addEventListener("change", render) : sysDark.addListener(render);
@@ -567,6 +608,7 @@
   }
   function boot() {
     app.innerHTML = skeleton();
+    S.jump = true;
     fetch("data/index.json", { cache: "no-cache" }).then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
